@@ -2,8 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Trophy, Users, Coins, Shield, Zap, Play, TrendingUp, RotateCcw,
   BarChart3, Calendar, Timer, CheckCircle2, ChevronRight, List,
-  Medal, Crown, Gauge, FastForward, Home, Activity, BookOpen
+  Medal, Crown, Gauge, FastForward, Home, Activity, BookOpen,
+  Wallet, BriefcaseBusiness, Star, UserRound,
+  Download, Upload, Trash2
 } from 'lucide-react';
+import CareerCenter from './CareerCenter.jsx';
+import {
+  acceptJobOffer, buyPlayer, completeCareerSeason,
+  createCareerState, ensureCareerState, formatMoney,
+  getCareerMatchBoost, getSquadSummary, processCareerMatch, recordCareerCompetition, renewPlayer,
+  sellPlayer, startNextCareerSeason, updateCareerTactics, upgradeFacility
+} from './career.js';
 
 const GROUPS_DATA = {
   Premier: [
@@ -43,6 +52,10 @@ const GROUPS_DATA = {
     { name: 'VALERIA', code: 'VAL', atk: 65, def: 67 }, { name: 'CHANGOS DEL MAL', code: 'CDM', atk: 68, def: 64 }
   ]
 };
+
+const getAllTeams = (tables = GROUPS_DATA) => Object.entries(tables).flatMap(([division, teams]) => (
+  teams.map((team) => ({ ...team, division }))
+));
 
 const GROUP_FIXTURE = createLeagueFixture(20, 19);
 const DIVISION_ORDER = ['Premier', 'America', 'Ascenso'];
@@ -539,7 +552,12 @@ function loadProfiles() {
 }
 
 function saveProfiles(profiles) {
-  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function makeStoryChapters({ playerTeam, opponent, groupRound, roundIdx, history, standings, worldChampion }) {
@@ -644,9 +662,19 @@ export default function App() {
   const [worldChampion, setWorldChampion] = useState(null);
   const [spectatorNotice, setSpectatorNotice] = useState('');
   const [currentFarewells, setCurrentFarewells] = useState([]);
+  const [career, setCareer] = useState(null);
+  const [careerTab, setCareerTab] = useState('squad');
+  const [careerMessage, setCareerMessage] = useState('');
+  const [storageError, setStorageError] = useState('');
   const timerRef = useRef(null);
+  const importInputRef = useRef(null);
 
-  const playerPower = playerTeam ? Math.round(rating({ atk: playerTeam.atk + upgrades.atk, def: playerTeam.def + upgrades.def })) : 0;
+  const careerBoost = useMemo(() => getCareerMatchBoost(career, playerTeam), [career, playerTeam]);
+  const squadSummary = useMemo(() => getSquadSummary(career?.squad || [], career?.tactics), [career]);
+  const playerPower = playerTeam ? Math.round(rating({
+    atk: playerTeam.atk + upgrades.atk + careerBoost.atk,
+    def: playerTeam.def + upgrades.def + careerBoost.def
+  })) : 0;
   const opponentPower = opponent ? Math.round(rating(opponent)) : 0;
 
   const sortedPlayerGroup = useMemo(() => {
@@ -668,7 +696,7 @@ export default function App() {
   useEffect(() => () => clearInterval(timerRef.current), []);
 
   useEffect(() => {
-    saveProfiles(profiles);
+    setStorageError(saveProfiles(profiles) ? '' : 'No se pudo guardar. Exporta una copia de seguridad antes de continuar.');
   }, [profiles]);
 
   const makeSnapshot = () => ({
@@ -698,7 +726,9 @@ export default function App() {
     history,
     worldChampion,
     spectatorNotice,
-    currentFarewells
+    currentFarewells,
+    career,
+    careerTab
   });
 
   const restoreSnapshot = (snapshot) => {
@@ -730,6 +760,14 @@ export default function App() {
     setWorldChampion(snapshot.worldChampion || null);
     setSpectatorNotice(snapshot.spectatorNotice || '');
     setCurrentFarewells(snapshot.currentFarewells || []);
+    setCareer(snapshot.playerTeam ? ensureCareerState(snapshot.career, {
+      team: snapshot.playerTeam,
+      division: snapshot.groupKey || snapshot.playerTeam.group,
+      season: snapshot.seasonNumber || 1,
+      allTeams: getAllTeams(snapshot.standings || GROUPS_DATA)
+    }) : null);
+    setCareerTab(snapshot.careerTab || 'squad');
+    setCareerMessage('');
   };
 
   useEffect(() => {
@@ -749,7 +787,8 @@ export default function App() {
     currentProfileId, view, standings, playerTeam, groupKey, groupRound, opponent,
     roundIdx, coins, upgrades, lastResult, qualifiedTeams, knockoutTeams,
     postSeasonOptions, currentCompetition, hubTab, seasonNumber, seasonCups, cupActivity,
-    nextSeasonCups, nextSeasonStandings, seasonArchive, historyTab, roundResults, history, worldChampion, spectatorNotice, currentFarewells
+    nextSeasonCups, nextSeasonStandings, seasonArchive, historyTab, roundResults, history,
+    worldChampion, spectatorNotice, currentFarewells, career, careerTab
   ]);
 
   useEffect(() => {
@@ -771,7 +810,15 @@ export default function App() {
         competitions: [entry, ...(record.competitions || []).filter((item) => item.id !== entry.id)]
       };
     }));
-  }, [worldChampion, currentCompetition, roundResults, seasonNumber]);
+    const playerReachedFinal = [finalistA, finalistB].some((team) => team?.name === playerTeam?.name);
+    setCareer((current) => recordCareerCompetition(current, {
+      id: currentCompetition.id,
+      title: currentCompetition.title,
+      season: seasonNumber,
+      champion: worldChampion.name === playerTeam?.name,
+      runnerUp: playerReachedFinal && worldChampion.name !== playerTeam?.name
+    }));
+  }, [worldChampion, currentCompetition, roundResults, seasonNumber, playerTeam]);
 
   const createProfile = () => {
     const name = dtNameInput.trim();
@@ -814,6 +861,9 @@ export default function App() {
     setWorldChampion(null);
     setSpectatorNotice('');
     setCurrentFarewells([]);
+    setCareer(null);
+    setCareerTab('squad');
+    setCareerMessage('');
     setView('SELECT_TEAM');
   };
 
@@ -824,6 +874,52 @@ export default function App() {
     } else {
       setView('SELECT_TEAM');
     }
+  };
+
+  const exportProfile = (profile) => {
+    const payload = JSON.stringify({
+      app: 'SUPERLIGA',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile
+    }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `superliga-${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'dt'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importProfile = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const payload = JSON.parse(String(reader.result || ''));
+        if (payload?.app !== 'SUPERLIGA' || !payload?.profile?.name) throw new Error('invalid');
+        const imported = {
+          ...payload.profile,
+          id: `${Date.now()}`,
+          name: `${payload.profile.name} (importado)`,
+          updatedAt: Date.now()
+        };
+        setProfiles((items) => [imported, ...items]);
+        setStorageError('Copia importada correctamente.');
+      } catch {
+        setStorageError('El archivo no corresponde a una partida válida de SUPERLIGA.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const removeProfile = (profile) => {
+    if (!window.confirm(`¿Eliminar definitivamente la carrera de ${profile.name}?`)) return;
+    setProfiles((items) => items.filter((item) => item.id !== profile.id));
+    if (profile.id === currentProfileId) setCurrentProfileId('');
   };
 
   const openProfileManager = () => {
@@ -866,6 +962,9 @@ export default function App() {
     setWorldChampion(null);
     setSpectatorNotice('');
     setCurrentFarewells([]);
+    setCareer(null);
+    setCareerTab('squad');
+    setCareerMessage('');
   };
 
   const registerFarewells = (teams, stage) => {
@@ -894,6 +993,9 @@ export default function App() {
     setNextSeasonStandings(null);
     setSeasonArchive([]);
     setHistoryTab('club');
+    setCareer(createCareerState({ team: chosen, division: group, season: 1, allTeams: getAllTeams(table) }));
+    setCareerTab('squad');
+    setCareerMessage('');
     setView('HUB');
   };
 
@@ -910,7 +1012,10 @@ export default function App() {
     if (!playerTeam || !opponent) return;
     clearInterval(timerRef.current);
     const knockout = roundIdx > 0;
-    const result = simulateScore(playerTeam, opponent, knockout, upgrades);
+    const result = simulateScore(playerTeam, opponent, knockout, {
+      atk: upgrades.atk + careerBoost.atk,
+      def: upgrades.def + careerBoost.def
+    });
     const events = makeEvents(playerTeam, opponent, result);
     const maxMinute = knockout && (result.pensA !== null || result.goalsA !== result.regularA || result.goalsB !== result.regularB) ? 120 : 90;
     let current = 0;
@@ -973,6 +1078,7 @@ export default function App() {
     };
 
     if (roundIdx === 0) applyGroupRound(matchResult);
+    setCareer((current) => processCareerMatch(current, matchResult, seasonNumber, roundIdx === 0 ? groupRound + 1 : `K${roundIdx}`));
     setLastResult(matchResult);
     setHistory((prev) => [matchResult, ...prev]);
     setView('RESULT');
@@ -1004,7 +1110,10 @@ export default function App() {
     setSeasonCups((cups) => cups.map((cup) => {
       const dates = CUP_ROUND_DATES[cup.type] || [];
       if (!dates.includes(completedRound) || cup.champion) return cup;
-      const played = playCupRound(cup, playerTeam, upgrades);
+      const played = playCupRound(cup, playerTeam, {
+        atk: upgrades.atk + careerBoost.atk,
+        def: upgrades.def + careerBoost.def
+      });
       messages.push(...played.messages);
       return played.cup;
     }));
@@ -1040,6 +1149,8 @@ export default function App() {
     const eliminatedInGroups = [...finalTables[groupKey]]
       .sort(compareTeams)
       .filter((team) => !liguillaTeams.some((qualifiedTeam) => qualifiedTeam.name === team.name));
+    const playerTable = [...finalTables[groupKey]].sort(compareTeams);
+    const finalPosition = playerTable.findIndex((team) => team.name === playerTeam.name) + 1;
 
     setStandings(finalTables);
     setPostSeasonOptions(options);
@@ -1051,6 +1162,14 @@ export default function App() {
       summarizeSeason(seasonNumber, finalTables, seasonCups),
       ...records.filter((record) => record.season !== seasonNumber)
     ]);
+    setCareer((current) => completeCareerSeason(current, {
+      season: seasonNumber,
+      finalPosition,
+      champion: finalPosition === 1,
+      promoted: groupKey !== 'Premier' && finalPosition <= 2,
+      relegated: groupKey !== 'Ascenso' && finalPosition > 18,
+      allTeams: getAllTeams(finalTables)
+    }));
     registerFarewells(eliminatedInGroups, 'temporada regular');
     setCoins((value) => value + 500);
     setView('QUALIFIED_SUMMARY');
@@ -1216,11 +1335,33 @@ export default function App() {
     setUpgrades((value) => ({ ...value, [type]: value[type] + 5 }));
   };
 
+  const applyCareerAction = (action) => {
+    const result = action();
+    setCareerMessage(result.error || 'Operación completada correctamente.');
+    if (!result.error) setCareer(result.career);
+  };
+
+  const handleBuyPlayer = (playerId) => applyCareerAction(() => buyPlayer(career, playerId));
+  const handleSellPlayer = (playerId) => applyCareerAction(() => sellPlayer(career, playerId));
+  const handleRenewPlayer = (playerId) => applyCareerAction(() => renewPlayer(career, playerId));
+  const handleFacilityUpgrade = (key) => applyCareerAction(() => upgradeFacility(career, key));
+  const handleAcceptOffer = (offerId) => applyCareerAction(() => acceptJobOffer(career, offerId));
+  const handleTactics = (changes) => applyCareerAction(() => updateCareerTactics(career, changes));
+
+  const openCareerCenter = (tab = 'squad') => {
+    setCareerTab(tab);
+    setCareerMessage('');
+    setView('CAREER');
+  };
+
   const startNextSeason = () => {
     const table = nextSeasonStandings || buildNextSeasonStandings(standings);
-    const nextGroup = findTeamDivision(table, playerTeam.name) || groupKey;
-    const chosen = table[nextGroup].find((entry) => entry.name === playerTeam.name);
-    setSeasonNumber((value) => value + 1);
+    const nextSeason = seasonNumber + 1;
+    const nextTeamName = career?.pendingClubChange?.teamName || playerTeam.name;
+    const nextGroup = findTeamDivision(table, nextTeamName) || groupKey;
+    const chosen = table[nextGroup].find((entry) => entry.name === nextTeamName) || table[nextGroup][0];
+    const destination = { ...chosen, division: nextGroup };
+    setSeasonNumber(nextSeason);
     setStandings(table);
     setPlayerTeam(chosen);
     setGroupKey(nextGroup);
@@ -1242,6 +1383,12 @@ export default function App() {
     setCupActivity([]);
     setNextSeasonCups([]);
     setNextSeasonStandings(null);
+    setCareer((current) => startNextCareerSeason(current, {
+      season: nextSeason,
+      allTeams: getAllTeams(table),
+      team: destination
+    }));
+    setCareerMessage('');
     setView('HUB');
   };
 
@@ -1286,18 +1433,30 @@ export default function App() {
               <button className="primary-button" onClick={createProfile}>
                 <Play size={18} fill="currentColor" /> Crear carrera
               </button>
+              <button className="secondary-button" onClick={() => importInputRef.current?.click()}>
+                <Upload size={18} /> Importar copia de carrera <ChevronRight size={17} />
+              </button>
+              <input className="file-input" ref={importInputRef} type="file" accept="application/json,.json" onChange={importProfile} />
             </article>
+
+            {storageError && <p className={`career-message ${storageError.includes('correctamente') ? 'success' : ''}`}>{storageError}</p>}
 
             <div className="profile-list">
               {profiles.length === 0 && <p className="empty-text">Aun no hay perfiles guardados.</p>}
               {profiles.map((profile) => (
-                <button className="profile-card" key={profile.id} onClick={() => loadProfile(profile)}>
-                  <span>
-                    <b>{profile.name}</b>
-                    <small>{profile.summary || 'Sin club'} · {new Date(profile.updatedAt).toLocaleDateString()}</small>
-                  </span>
-                  <ChevronRight size={18} />
-                </button>
+                <article className="profile-row" key={profile.id}>
+                  <button className="profile-card" onClick={() => loadProfile(profile)}>
+                    <span>
+                      <b>{profile.name}</b>
+                      <small>{profile.summary || 'Sin club'} · {new Date(profile.updatedAt).toLocaleDateString()}</small>
+                    </span>
+                    <ChevronRight size={18} />
+                  </button>
+                  <div>
+                    <button title="Exportar partida" onClick={() => exportProfile(profile)}><Download size={16} /></button>
+                    <button className="danger" title="Eliminar partida" onClick={() => removeProfile(profile)}><Trash2 size={16} /></button>
+                  </div>
+                </article>
               ))}
             </div>
 
@@ -1423,7 +1582,7 @@ export default function App() {
           </div>
         )}
 
-        {['HUB', 'TRAIN'].includes(view) && playerTeam && (
+        {['HUB', 'TRAIN', 'CAREER'].includes(view) && playerTeam && (
           <TopBar playerTeam={playerTeam} coins={coins} upgrades={upgrades} />
         )}
 
@@ -1491,6 +1650,25 @@ export default function App() {
             {hubTab === 'career' && (
               <div className="action-stack">
                 <StoryBeat chapter={storyChapters[0]} />
+                {career && (
+                  <article className="career-preview">
+                    <div>
+                      <span><UserRound size={15} /> Plantilla</span>
+                      <b>{squadSummary.squadSize} jugadores · MED {squadSummary.overall}</b>
+                    </div>
+                    <div>
+                      <span><Wallet size={15} /> Presupuesto</span>
+                      <b>{formatMoney(career.finances.transferBudget)}</b>
+                    </div>
+                    <div>
+                      <span><Star size={15} /> Reputación DT</span>
+                      <b>{career.manager.reputation}/100</b>
+                    </div>
+                    <button className="primary-button green" onClick={() => openCareerCenter('squad')}>
+                      <BriefcaseBusiness size={18} /> Gestionar carrera
+                    </button>
+                  </article>
+                )}
                 <button className="secondary-button" onClick={() => openHistory('club')}>
                   <Trophy size={18} /> Historial <ChevronRight size={17} />
                 </button>
@@ -1500,6 +1678,25 @@ export default function App() {
               </div>
             )}
           </div>
+        )}
+
+        {view === 'CAREER' && career && (
+          <CareerCenter
+            career={career}
+            seasonNumber={seasonNumber}
+            tab={careerTab}
+            setTab={setCareerTab}
+            message={careerMessage}
+            clearMessage={() => setCareerMessage('')}
+            summary={squadSummary}
+            onBuy={handleBuyPlayer}
+            onSell={handleSellPlayer}
+            onRenew={handleRenewPlayer}
+            onTactics={handleTactics}
+            onUpgrade={handleFacilityUpgrade}
+            onAcceptOffer={handleAcceptOffer}
+            onBack={() => setView(career.completedSeason === seasonNumber ? 'OVER' : 'HUB')}
+          />
         )}
 
         {view === 'SIM' && (
@@ -1675,6 +1872,11 @@ export default function App() {
             {postSeasonOptions.length > 0 && (
               <button className="secondary-button" onClick={() => setView('QUALIFIED_SUMMARY')}>
                 <Trophy size={18} /> Volver a postemporada <ChevronRight size={17} />
+              </button>
+            )}
+            {nextSeasonCups.length > 0 && (
+              <button className="secondary-button" onClick={() => openCareerCenter('board')}>
+                <BriefcaseBusiness size={18} /> Revisar carrera y ofertas <ChevronRight size={17} />
               </button>
             )}
             {nextSeasonCups.length > 0 && (
