@@ -1,10 +1,23 @@
-export const CAREER_SCHEMA_VERSION = 1;
+export const CAREER_SCHEMA_VERSION = 2;
 
 export const FORMATION_PRESETS = {
   '4-3-3': { DEF: 4, MID: 3, FWD: 3 },
   '4-4-2': { DEF: 4, MID: 4, FWD: 2 },
   '3-5-2': { DEF: 3, MID: 5, FWD: 2 },
   '5-3-2': { DEF: 5, MID: 3, FWD: 2 }
+};
+
+export const TRAINING_INTENSITIES = {
+  recovery: { label: 'Recuperación', fitness: 3, development: -0.08, injury: -0.035 },
+  balanced: { label: 'Equilibrada', fitness: 0, development: 0, injury: 0 },
+  intense: { label: 'Intensa', fitness: -3, development: 0.12, injury: 0.045 }
+};
+
+export const TRAINING_FOCUSES = {
+  balanced: { label: 'Equilibrado', atk: 0, def: 0 },
+  attack: { label: 'Ataque', atk: 1.5, def: -0.5 },
+  defense: { label: 'Defensa', atk: -0.5, def: 1.5 },
+  fitness: { label: 'Físico', atk: 0.4, def: 0.4 }
 };
 
 const FIRST_NAMES = [
@@ -116,6 +129,8 @@ function makePlayer(team, division, role, line, index, salt = '') {
     assists: 0,
     cleanSheets: 0,
     injuryWeeks: 0,
+    trainingFocus: line === 'GK' || line === 'DEF' ? 'defense' : line === 'FWD' ? 'attack' : 'balanced',
+    joinedSeason: 1,
     clubName: team.name,
     clubCode: team.code,
     listed: false
@@ -212,6 +227,53 @@ export function generateTransferMarket(allTeams, currentTeamName, season, scouti
     .slice(0, size);
 }
 
+function makeAcademyProspect(team, division, season, youthLevel, index) {
+  const [role, line] = SQUAD_ROLES[(index * 5 + season) % SQUAD_ROLES.length];
+  const player = makePlayer(team, division, role, line, 40 + index, `academy-${season}-${youthLevel}`);
+  const random = randomFromSeed(hashString(`${team.code}-academy-${season}-${index}`));
+  player.id = `academy-${team.code}-${season}-${index}`;
+  player.age = 15 + Math.floor(random() * 4);
+  player.overall = clamp(Math.round(teamRating(team) - 19 + youthLevel * 2 + random() * 8), 45, 78);
+  player.potential = clamp(player.overall + 9 + youthLevel * 2 + Math.floor(random() * 8), player.overall + 4, 97);
+  player.value = playerValue(player.overall, player.age, player.potential);
+  player.wage = playerWage(player.overall, division);
+  player.contractYears = 0;
+  player.joinedSeason = season;
+  player.academySeasons = 0;
+  player.clubName = `${team.name} Sub-20`;
+  return player;
+}
+
+export function generateAcademy(team, division, season, youthLevel = 1, existing = []) {
+  const arrivals = 3 + Math.floor(youthLevel / 2);
+  const prospects = Array.from({ length: arrivals }, (_, index) => (
+    makeAcademyProspect(team, division, season, youthLevel, index)
+  ));
+  return [...existing, ...prospects]
+    .sort((a, b) => b.potential - a.potential || b.overall - a.overall)
+    .slice(0, 10);
+}
+
+export function generateFreeAgents(allTeams, currentTeamName, season, scoutingLevel = 1) {
+  const size = 6 + scoutingLevel * 2;
+  return allTeams
+    .filter((team) => team.name !== currentTeamName)
+    .map((team, index) => {
+      const player = marketCandidate(team, team.division, season, index + 71);
+      const random = randomFromSeed(hashString(`${player.id}-free-agent`));
+      return {
+        ...player,
+        id: `free-${season}-${player.id}`,
+        clubName: 'Agente libre',
+        askingPrice: 0,
+        signingBonus: roundMoney(player.wage * (10 + random() * 12)),
+        contractYears: 2 + Math.floor(random() * 3)
+      };
+    })
+    .sort((a, b) => b.overall - a.overall)
+    .slice(0, size);
+}
+
 function effectivePlayerRating(player) {
   return player.overall
     + player.form * 0.45
@@ -226,12 +288,20 @@ export function getSquadSummary(squad = [], tactics = {}) {
     .filter((player) => player.line === line)
     .sort((a, b) => effectivePlayerRating(b) - effectivePlayerRating(a))
     .slice(0, count);
-  const eleven = [
-    ...byLine('GK', 1),
-    ...byLine('DEF', formation.DEF),
-    ...byLine('MID', formation.MID),
-    ...byLine('FWD', formation.FWD)
-  ];
+  const manualIds = Array.isArray(tactics.startingIds) ? tactics.startingIds.slice(0, 11) : [];
+  const eleven = manualIds
+    .map((id) => available.find((player) => player.id === id))
+    .filter(Boolean);
+  [['GK', 1], ['DEF', formation.DEF], ['MID', formation.MID], ['FWD', formation.FWD]].forEach(([line, count]) => {
+    const missing = Math.min(
+      Math.max(0, count - eleven.filter((player) => player.line === line).length),
+      Math.max(0, 11 - eleven.length)
+    );
+    byLine(line, count)
+      .filter((player) => !eleven.some((starter) => starter.id === player.id))
+      .slice(0, missing)
+      .forEach((player) => eleven.push(player));
+  });
   if (eleven.length < 11) {
     available
       .filter((player) => !eleven.some((starter) => starter.id === player.id))
@@ -252,7 +322,9 @@ export function getSquadSummary(squad = [], tactics = {}) {
     defense: Math.round(average(defensePlayers)),
     averageAge: squad.length ? Number((squad.reduce((sum, player) => sum + player.age, 0) / squad.length).toFixed(1)) : 0,
     injured: squad.filter((player) => player.injuryWeeks > 0).length,
-    startingIds: eleven.map((player) => player.id)
+    startingIds: eleven.map((player) => player.id),
+    manualStarters: manualIds.length,
+    unavailableStarters: manualIds.filter((id) => !available.some((player) => player.id === id)).length
   };
 }
 
@@ -268,7 +340,14 @@ export function createCareerState({ team, division, season = 1, allTeams = [] })
       reputation,
       facilities: { training: 1, youth: 1, scouting: 1, stadium: 1 }
     },
-    tactics: { formation: '4-3-3', mentality: 'balanced', pressing: 'medium' },
+    tactics: {
+      formation: '4-3-3',
+      mentality: 'balanced',
+      pressing: 'medium',
+      trainingIntensity: 'balanced',
+      trainingFocus: 'balanced',
+      startingIds: []
+    },
     manager: {
       reputation: 25,
       boardConfidence: 72,
@@ -276,6 +355,12 @@ export function createCareerState({ team, division, season = 1, allTeams = [] })
       seasons: 0,
       titles: 0,
       promotions: 0,
+      matches: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      goalsFor: 0,
+      goalsAgainst: 0,
       jobOffers: [],
       achievements: []
     },
@@ -283,6 +368,9 @@ export function createCareerState({ team, division, season = 1, allTeams = [] })
     finances: createFinances(team, division, reputation),
     objectives: objectiveFor(team, division, reputation, season),
     transferMarket: generateTransferMarket(allTeams, team.name, season, 1),
+    freeAgents: generateFreeAgents(allTeams, team.name, season, 1),
+    academy: generateAcademy(team, division, season, 1),
+    seasonHistory: [],
     season,
     completedSeason: null,
     pendingClubChange: null,
@@ -299,11 +387,29 @@ export function ensureCareerState(career, context) {
       ...career.club,
       facilities: { training: 1, youth: 1, scouting: 1, stadium: 1, ...(career.club?.facilities || {}) }
     },
-    tactics: { formation: '4-3-3', mentality: 'balanced', pressing: 'medium', ...(career.tactics || {}) },
-    manager: { jobOffers: [], achievements: [], ...career.manager },
-    squad: Array.isArray(career.squad) ? career.squad : [],
+    tactics: {
+      formation: '4-3-3', mentality: 'balanced', pressing: 'medium',
+      trainingIntensity: 'balanced', trainingFocus: 'balanced', startingIds: [],
+      ...(career.tactics || {})
+    },
+    manager: {
+      matches: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0,
+      jobOffers: [], achievements: [], ...career.manager
+    },
+    squad: Array.isArray(career.squad) ? career.squad.map((player) => ({
+      trainingFocus: 'balanced', joinedSeason: career.season || context.season || 1, ...player
+    })) : [],
     objectives: Array.isArray(career.objectives) ? career.objectives : [],
     transferMarket: Array.isArray(career.transferMarket) ? career.transferMarket : [],
+    freeAgents: Array.isArray(career.freeAgents) ? career.freeAgents : generateFreeAgents(
+      context.allTeams || [], career.club?.teamName || context.team?.name, career.season || context.season || 1,
+      career.club?.facilities?.scouting || 1
+    ),
+    academy: Array.isArray(career.academy) ? career.academy : generateAcademy(
+      context.team, career.club?.division || context.division, career.season || context.season || 1,
+      career.club?.facilities?.youth || 1
+    ),
+    seasonHistory: Array.isArray(career.seasonHistory) ? career.seasonHistory : [],
     news: Array.isArray(career.news) ? career.news : []
   };
 }
@@ -316,9 +422,10 @@ export function getCareerMatchBoost(career, baseTeam) {
   const mentalityDefense = career.tactics?.mentality === 'defensive' ? 2 : career.tactics?.mentality === 'attacking' ? -2 : 0;
   const pressingAttack = career.tactics?.pressing === 'high' ? 1 : career.tactics?.pressing === 'low' ? -1 : 0;
   const pressingDefense = career.tactics?.pressing === 'high' ? -1 : career.tactics?.pressing === 'low' ? 1 : 0;
+  const trainingFocus = TRAINING_FOCUSES[career.tactics?.trainingFocus] || TRAINING_FOCUSES.balanced;
   return {
-    atk: Math.round((summary.attack - baseTeam.atk) * 0.65 + trainingBoost + mentalityAttack + pressingAttack),
-    def: Math.round((summary.defense - baseTeam.def) * 0.65 + trainingBoost + mentalityDefense + pressingDefense)
+    atk: Math.round((summary.attack - baseTeam.atk) * 0.65 + trainingBoost + mentalityAttack + pressingAttack + trainingFocus.atk),
+    def: Math.round((summary.defense - baseTeam.def) * 0.65 + trainingBoost + mentalityDefense + pressingDefense + trainingFocus.def)
   };
 }
 
@@ -329,7 +436,51 @@ export function updateCareerTactics(career, changes) {
   if (!FORMATION_PRESETS[tactics.formation]) return { career, error: 'La formación seleccionada no es válida.' };
   if (!['defensive', 'balanced', 'attacking'].includes(tactics.mentality)) return { career, error: 'La mentalidad seleccionada no es válida.' };
   if (!['low', 'medium', 'high'].includes(tactics.pressing)) return { career, error: 'El nivel de presión no es válido.' };
+  if (!TRAINING_INTENSITIES[tactics.trainingIntensity]) return { career, error: 'La intensidad de entrenamiento no es válida.' };
+  if (!TRAINING_FOCUSES[tactics.trainingFocus]) return { career, error: 'El enfoque de entrenamiento no es válido.' };
+  if (changes.formation) {
+    const limits = { GK: 1, ...FORMATION_PRESETS[tactics.formation] };
+    const counts = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
+    tactics.startingIds = (tactics.startingIds || []).filter((id) => {
+      const player = next.squad.find((candidate) => candidate.id === id);
+      if (!player || counts[player.line] >= limits[player.line]) return false;
+      counts[player.line] += 1;
+      return true;
+    });
+  }
   next.tactics = tactics;
+  return { career: next, error: '' };
+}
+
+export function toggleCareerStarter(career, playerId) {
+  if (!career) return { career, error: 'No hay una carrera activa.' };
+  const next = structuredClone(career);
+  const player = next.squad.find((candidate) => candidate.id === playerId);
+  if (!player) return { career, error: 'No se encontró al jugador.' };
+  if (player.injuryWeeks > 0) return { career, error: 'Un jugador lesionado no puede entrar al XI.' };
+  const selected = new Set(next.tactics.startingIds || []);
+  if (selected.has(playerId)) selected.delete(playerId);
+  else {
+    if (selected.size >= 11) return { career, error: 'El XI titular ya tiene 11 jugadores. Retira uno primero.' };
+    const formation = FORMATION_PRESETS[next.tactics.formation] || FORMATION_PRESETS['4-3-3'];
+    const limit = player.line === 'GK' ? 1 : formation[player.line];
+    const sameLine = [...selected]
+      .map((id) => next.squad.find((candidate) => candidate.id === id))
+      .filter((candidate) => candidate?.line === player.line).length;
+    if (sameLine >= limit) return { career, error: `La formación ${next.tactics.formation} ya cubrió las plazas de ${player.line}.` };
+    selected.add(playerId);
+  }
+  next.tactics.startingIds = [...selected];
+  return { career: next, error: '' };
+}
+
+export function setPlayerTrainingFocus(career, playerId, focus) {
+  if (!career) return { career, error: 'No hay una carrera activa.' };
+  if (!TRAINING_FOCUSES[focus]) return { career, error: 'El enfoque individual no es válido.' };
+  const next = structuredClone(career);
+  const player = next.squad.find((candidate) => candidate.id === playerId);
+  if (!player) return { career, error: 'No se encontró al jugador.' };
+  player.trainingFocus = focus;
   return { career: next, error: '' };
 }
 
@@ -347,9 +498,10 @@ export function processCareerMatch(career, result, season, round) {
   const starters = next.squad.filter((player) => summary.startingIds.includes(player.id));
   const random = randomFromSeed(hashString(`${next.club.teamCode}-${season}-${round}-${result.scoreA}-${result.scoreB}`));
   const pressingCost = next.tactics?.pressing === 'high' ? 4 : next.tactics?.pressing === 'low' ? -2 : 0;
+  const training = TRAINING_INTENSITIES[next.tactics?.trainingIntensity] || TRAINING_INTENSITIES.balanced;
   starters.forEach((player) => {
     player.appearances += 1;
-    player.fitness = clamp(player.fitness - 5 - pressingCost - Math.floor(random() * 8), 45, 100);
+    player.fitness = clamp(player.fitness - 5 - pressingCost + training.fitness - Math.floor(random() * 8), 45, 100);
     player.morale = clamp(player.morale + (result.winner === 'p' ? 3 : result.winner === 'draw' ? 0 : -3), 35, 100);
     player.form = clamp(player.form + (result.winner === 'p' ? 1 : result.winner === 'draw' ? 0 : -1), -5, 5);
   });
@@ -362,10 +514,14 @@ export function processCareerMatch(career, result, season, round) {
   }
   if (result.scoreB === 0) starters.filter((player) => player.line === 'GK').forEach((player) => { player.cleanSheets += 1; });
   next.squad.forEach((player) => {
-    if (!summary.startingIds.includes(player.id)) player.fitness = clamp(player.fitness + 4, 45, 100);
+    if (!summary.startingIds.includes(player.id)) {
+      player.fitness = clamp(player.fitness + 4 + training.fitness, 45, 100);
+      if (player.overall >= summary.overall + 2) player.morale = clamp(player.morale - 1, 35, 100);
+    }
     if (player.injuryWeeks > 0) player.injuryWeeks -= 1;
   });
-  if (starters.length && random() < 0.075) {
+  const injuryRisk = clamp(0.075 + training.injury + (next.tactics?.pressing === 'high' ? 0.018 : 0), 0.025, 0.18);
+  if (starters.length && random() < injuryRisk) {
     const injured = starters[Math.floor(random() * starters.length)];
     injured.injuryWeeks = 1 + Math.floor(random() * 5);
     next.news.unshift({ id: `injury-${season}-${round}-${injured.id}`, season, text: `${injured.name} estará fuera ${injured.injuryWeeks} jornada(s) por lesión.` });
@@ -388,6 +544,12 @@ export function processCareerMatch(career, result, season, round) {
   if (youthObjective && starters.some((player) => player.age <= 21)) {
     youthObjective.progress = clamp((youthObjective.progress || 0) + 1, 0, youthObjective.target);
   }
+  next.manager.matches = (next.manager.matches || 0) + 1;
+  next.manager.wins = (next.manager.wins || 0) + (result.winner === 'p' ? 1 : 0);
+  next.manager.draws = (next.manager.draws || 0) + (result.winner === 'draw' ? 1 : 0);
+  next.manager.losses = (next.manager.losses || 0) + (result.winner === 'o' ? 1 : 0);
+  next.manager.goalsFor = (next.manager.goalsFor || 0) + result.scoreA;
+  next.manager.goalsAgainst = (next.manager.goalsAgainst || 0) + result.scoreB;
   next.news = next.news.slice(0, 16);
   return next;
 }
@@ -411,6 +573,75 @@ export function buyPlayer(career, playerId) {
   next.squad.push({ ...player, clubName: next.club.teamName, clubCode: next.club.teamCode, listed: false, askingPrice: undefined });
   next.transferMarket = next.transferMarket.filter((candidate) => candidate.id !== playerId);
   next.news.unshift({ id: `news-buy-${player.id}`, season: next.season, text: `${player.name} firma por ${next.club.teamName}.` });
+  return { career: next, error: '' };
+}
+
+export function signFreeAgent(career, playerId) {
+  const next = structuredClone(career);
+  const player = next.freeAgents.find((candidate) => candidate.id === playerId);
+  if (!player) return { career, error: 'El agente libre ya no está disponible.' };
+  const summary = getSquadSummary(next.squad, next.tactics);
+  if (next.squad.length >= 30) return { career, error: 'La plantilla ya tiene el máximo de 30 jugadores.' };
+  if (next.finances.balance < player.signingBonus) return { career, error: 'No hay saldo suficiente para la prima de fichaje.' };
+  if (summary.wageTotal + player.wage > next.finances.wageBudget) return { career, error: 'La masa salarial superaría el límite.' };
+  next.finances.balance -= player.signingBonus;
+  next.finances.seasonExpenses += player.signingBonus;
+  next.finances = addTransaction(next.finances, {
+    id: `free-signing-${player.id}`,
+    type: 'contract',
+    label: `Prima por agente libre: ${player.name}`,
+    amount: -player.signingBonus
+  });
+  next.squad.push({
+    ...player,
+    id: player.id.replace(/^free-\d+-/, ''),
+    clubName: next.club.teamName,
+    clubCode: next.club.teamCode,
+    listed: false,
+    signingBonus: undefined,
+    askingPrice: undefined,
+    joinedSeason: next.season
+  });
+  next.freeAgents = next.freeAgents.filter((candidate) => candidate.id !== playerId);
+  next.news.unshift({ id: `news-free-${player.id}`, season: next.season, text: `${player.name} llega como agente libre.` });
+  return { career: next, error: '' };
+}
+
+export function promoteAcademyPlayer(career, playerId) {
+  const next = structuredClone(career);
+  const player = next.academy.find((candidate) => candidate.id === playerId);
+  if (!player) return { career, error: 'No se encontró al juvenil.' };
+  const summary = getSquadSummary(next.squad, next.tactics);
+  const signingBonus = roundMoney(player.wage * 4);
+  if (next.squad.length >= 30) return { career, error: 'La plantilla profesional ya tiene 30 jugadores.' };
+  if (summary.wageTotal + player.wage > next.finances.wageBudget) return { career, error: 'No hay espacio en la masa salarial.' };
+  if (next.finances.balance < signingBonus) return { career, error: 'No hay saldo para registrar el contrato profesional.' };
+  next.finances.balance -= signingBonus;
+  next.finances.seasonExpenses += signingBonus;
+  next.finances = addTransaction(next.finances, {
+    id: `academy-promotion-${player.id}`,
+    type: 'academy',
+    label: `Contrato profesional de ${player.name}`,
+    amount: -signingBonus
+  });
+  next.squad.push({
+    ...player,
+    contractYears: 3,
+    clubName: next.club.teamName,
+    clubCode: next.club.teamCode,
+    joinedSeason: next.season
+  });
+  next.academy = next.academy.filter((candidate) => candidate.id !== playerId);
+  next.news.unshift({ id: `news-academy-${player.id}`, season: next.season, text: `${player.name} asciende de la cantera al primer equipo.` });
+  return { career: next, error: '' };
+}
+
+export function releaseAcademyPlayer(career, playerId) {
+  const next = structuredClone(career);
+  const player = next.academy.find((candidate) => candidate.id === playerId);
+  if (!player) return { career, error: 'No se encontró al juvenil.' };
+  next.academy = next.academy.filter((candidate) => candidate.id !== playerId);
+  next.news.unshift({ id: `news-academy-release-${player.id}`, season: next.season, text: `${player.name} deja la cantera.` });
   return { career: next, error: '' };
 }
 
@@ -514,10 +745,29 @@ export function completeCareerSeason(career, context) {
   next.club.reputation = clamp(next.club.reputation + (champion ? 4 : 0) + (promoted ? 5 : 0) - (relegated ? 5 : 0), 10, 100);
   next.manager.jobOffers = generateJobOffers(next, allTeams, finalPosition);
   next.completedSeason = season;
+  const topScorer = [...next.squad].sort((a, b) => b.goals - a.goals || b.assists - a.assists)[0];
+  const playerOfSeason = [...next.squad].sort((a, b) => (
+    (b.appearances * 0.4 + b.goals * 3 + b.assists * 2 + b.overall * 0.3)
+    - (a.appearances * 0.4 + a.goals * 3 + a.assists * 2 + a.overall * 0.3)
+  ))[0];
+  next.seasonHistory = [{
+    season,
+    clubName: next.club.teamName,
+    division: next.club.division,
+    finalPosition,
+    champion,
+    promoted,
+    relegated,
+    objectivesCompleted: completed,
+    objectivesTotal: next.objectives.length,
+    balance: next.finances.balance,
+    topScorer: topScorer ? { name: topScorer.name, goals: topScorer.goals } : null,
+    playerOfSeason: playerOfSeason ? { name: playerOfSeason.name, overall: playerOfSeason.overall } : null
+  }, ...(next.seasonHistory || []).filter((record) => record.season !== season)].slice(0, 20);
   next.news.unshift({
     id: `review-${season}`,
     season,
-    text: `Evaluación de la directiva: ${completed}/3 objetivos cumplidos. Confianza en ${next.manager.boardConfidence}%.`
+    text: `Evaluación de la directiva: ${completed}/${next.objectives.length} objetivos cumplidos. Confianza en ${next.manager.boardConfidence}%.`
   });
   return next;
 }
@@ -550,14 +800,17 @@ export function recordCareerCompetition(career, { id, title, season, champion, r
   return next;
 }
 
-function developPlayer(player, trainingLevel, random) {
+function developPlayer(player, trainingLevel, random, trainingIntensity = 'balanced') {
   const next = { ...player, age: player.age + 1, contractYears: player.contractYears - 1 };
   const room = next.potential - next.overall;
-  const growthChance = next.age <= 23 ? 0.58 + trainingLevel * 0.06 : next.age <= 27 ? 0.24 + trainingLevel * 0.03 : 0.06;
+  const intensity = TRAINING_INTENSITIES[trainingIntensity] || TRAINING_INTENSITIES.balanced;
+  const individualBonus = player.trainingFocus && player.trainingFocus !== 'balanced' ? 0.04 : 0;
+  const growthChance = (next.age <= 23 ? 0.58 + trainingLevel * 0.06 : next.age <= 27 ? 0.24 + trainingLevel * 0.03 : 0.06) + intensity.development + individualBonus;
   if (room > 0 && random() < growthChance) next.overall = clamp(next.overall + 1 + (random() < trainingLevel * 0.08 ? 1 : 0), 45, next.potential);
-  if (next.age >= 31 && random() < 0.3 + (next.age - 31) * 0.09) next.overall = clamp(next.overall - 1, 45, 97);
+  const declineProtection = player.trainingFocus === 'fitness' ? 0.1 : 0;
+  if (next.age >= 31 && random() < 0.3 + (next.age - 31) * 0.09 - declineProtection) next.overall = clamp(next.overall - 1, 45, 97);
   next.value = playerValue(next.overall, next.age, next.potential);
-  next.fitness = clamp(90 + trainingLevel * 2, 80, 100);
+  next.fitness = clamp(90 + trainingLevel * 2 + (player.trainingFocus === 'fitness' ? 4 : 0), 80, 100);
   next.morale = clamp(next.morale + 2, 45, 95);
   next.form = 0;
   next.appearances = 0;
@@ -568,11 +821,23 @@ function developPlayer(player, trainingLevel, random) {
   return next;
 }
 
+function developAcademyPlayer(player, youthLevel, random) {
+  const next = { ...player, age: player.age + 1, academySeasons: (player.academySeasons || 0) + 1 };
+  const room = next.potential - next.overall;
+  if (room > 0 && random() < 0.68 + youthLevel * 0.05) {
+    next.overall = clamp(next.overall + 1 + (random() < youthLevel * 0.12 ? 1 : 0), 45, next.potential);
+  }
+  next.value = playerValue(next.overall, next.age, next.potential);
+  next.wage = playerWage(next.overall, 'Ascenso');
+  return next;
+}
+
 export function startNextCareerSeason(career, { season, allTeams = [], team }) {
   const next = structuredClone(career);
   const offer = next.pendingClubChange;
   const destination = team || offer?.team;
   const division = team?.division || offer?.division || next.club.division;
+  let releasedPlayers = [];
   if (offer && destination) {
     const reputation = calculateClubReputation(destination, division);
     next.club = {
@@ -584,13 +849,33 @@ export function startNextCareerSeason(career, { season, allTeams = [], team }) {
     };
     next.squad = generateSquad(destination, division, `season-${season}`);
     next.finances = createFinances(destination, division, reputation);
+    next.academy = generateAcademy(destination, division, season, 1);
+    next.tactics.startingIds = [];
   } else {
     next.club.division = division;
     const random = randomFromSeed(hashString(`${next.club.teamCode}-development-${season}`));
-    next.squad = next.squad
-      .map((player) => developPlayer(player, next.club.facilities.training || 1, random))
-      .filter((player) => player.contractYears > 0 && player.age <= 38);
-    while (next.squad.length < 22) {
+    const developed = next.squad.map((player) => developPlayer(
+      player,
+      next.club.facilities.training || 1,
+      random,
+      next.tactics.trainingIntensity
+    ));
+    releasedPlayers = developed.filter((player) => player.contractYears <= 0 && player.age <= 38);
+    const retiredPlayers = developed.filter((player) => player.age > 38);
+    next.squad = developed.filter((player) => player.contractYears > 0 && player.age <= 38);
+    if (releasedPlayers.length) {
+      next.news.unshift({
+        id: `contracts-${season}`,
+        season,
+        text: `${releasedPlayers.length} jugador(es) terminaron contrato y pasan a agentes libres.`
+      });
+    }
+    retiredPlayers.forEach((player) => next.news.unshift({
+      id: `retirement-${season}-${player.id}`,
+      season,
+      text: `${player.name} anunció su retiro a los ${player.age} años.`
+    }));
+    while (next.squad.length < 18) {
       const index = next.squad.length;
       const youthTeam = destination || { name: next.club.teamName, code: next.club.teamCode, atk: 64 + next.club.facilities.youth * 2, def: 64 + next.club.facilities.youth * 2 };
       const [role, line] = SQUAD_ROLES[index % SQUAD_ROLES.length];
@@ -600,8 +885,21 @@ export function startNextCareerSeason(career, { season, allTeams = [], team }) {
       youth.potential = clamp(youth.overall + 8 + next.club.facilities.youth * 2, youth.overall, 96);
       youth.value = playerValue(youth.overall, youth.age, youth.potential);
       youth.wage = playerWage(youth.overall, division);
+      youth.contractYears = 2;
+      youth.joinedSeason = season;
       next.squad.push(youth);
     }
+    const academyRandom = randomFromSeed(hashString(`${next.club.teamCode}-academy-development-${season}`));
+    const existingProspects = (next.academy || [])
+      .map((player) => developAcademyPlayer(player, next.club.facilities.youth || 1, academyRandom))
+      .filter((player) => player.age <= 20);
+    next.academy = generateAcademy(
+      destination || team,
+      division,
+      season,
+      next.club.facilities.youth || 1,
+      existingProspects
+    );
     const financeBase = getFinanceBase(division);
     const seasonalGrant = roundMoney(financeBase.transfer * (0.35 + next.club.reputation / 180));
     next.finances.balance += seasonalGrant;
@@ -613,15 +911,37 @@ export function startNextCareerSeason(career, { season, allTeams = [], team }) {
     );
     next.finances.seasonIncome = 0;
     next.finances.seasonExpenses = 0;
+    next.tactics.startingIds = (next.tactics.startingIds || []).filter((id) => next.squad.some((player) => player.id === id));
   }
   next.manager.seasons += 1;
-  next.manager.contractYears = Math.max(1, next.manager.contractYears - 1);
+  next.manager.contractYears = (next.manager.contractYears || 1) - 1;
+  if (next.manager.contractYears <= 0) {
+    next.manager.contractYears = next.manager.boardConfidence >= 55 ? 2 : 1;
+    next.news.unshift({
+      id: `manager-contract-${season}`,
+      season,
+      text: next.manager.boardConfidence >= 55
+        ? `La directiva renovó tu contrato por ${next.manager.contractYears} temporadas.`
+        : 'La directiva solo extiende tu contrato por una temporada: los resultados serán decisivos.'
+    });
+  }
   next.manager.jobOffers = [];
   next.pendingClubChange = null;
   next.season = season;
   next.completedSeason = null;
   next.objectives = objectiveFor(destination || team, division, next.club.reputation, season);
   next.transferMarket = generateTransferMarket(allTeams, next.club.teamName, season, next.club.facilities.scouting || 1);
+  const generatedFreeAgents = generateFreeAgents(allTeams, next.club.teamName, season, next.club.facilities.scouting || 1);
+  next.freeAgents = [...releasedPlayers.map((player) => ({
+    ...player,
+    id: `free-${season}-${player.id}`,
+    clubName: 'Agente libre',
+    contractYears: 2,
+    signingBonus: roundMoney(player.wage * 12),
+    askingPrice: 0
+  })), ...generatedFreeAgents]
+    .filter((player, index, items) => items.findIndex((item) => item.id === player.id) === index)
+    .slice(0, 18);
   next.news.unshift({ id: `season-${season}`, season, text: `Comienza la temporada ${season}. La directiva presentó nuevos objetivos.` });
   next.news = next.news.slice(0, 16);
   return next;

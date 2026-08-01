@@ -2292,6 +2292,192 @@ h3 {
   font-weight: 950;
 }
 
+.section-gap {
+  margin-top: 20px;
+}
+
+.player-actions button.lineup-active {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.player-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.player-training {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  color: #64748b;
+  font-size: 8px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.player-training select {
+  min-height: 28px;
+  padding: 0 8px;
+  color: #cbd5e1;
+  background: #111827;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 850;
+}
+
+.free-agent {
+  border: 1px solid rgba(34, 197, 94, 0.14);
+}
+
+.academy-note {
+  margin-bottom: 12px;
+  padding: 10px;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.09);
+  border: 1px solid rgba(16, 185, 129, 0.17);
+  border-radius: 11px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.academy-list,
+.season-career-list,
+.achievement-list {
+  display: grid;
+  gap: 8px;
+}
+
+.academy-card {
+  display: grid;
+  grid-template-columns: 43px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  padding: 10px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), #0b1220 52%);
+  border: 1px solid rgba(16, 185, 129, 0.14);
+  border-radius: 13px;
+}
+
+.player-rating.youth {
+  background: linear-gradient(145deg, #34d399, #047857);
+  color: #ecfdf5;
+}
+
+.academy-actions {
+  grid-column: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.academy-actions button {
+  min-height: 29px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 950;
+  cursor: pointer;
+}
+
+.academy-actions button.danger {
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.08);
+  border-color: rgba(248, 113, 113, 0.18);
+}
+
+.legacy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.legacy-grid article {
+  display: grid;
+  gap: 4px;
+  padding: 11px 8px;
+  background: #0b1220;
+  border-radius: 11px;
+  text-align: center;
+}
+
+.legacy-grid span {
+  color: #64748b;
+  font-size: 8px;
+  font-weight: 950;
+  text-transform: uppercase;
+}
+
+.legacy-grid b {
+  color: #facc15;
+  font-size: 15px;
+}
+
+.season-career-list > article {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 9px;
+  padding: 10px;
+  background: #0b1220;
+  border-radius: 12px;
+}
+
+.season-number {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: #111827;
+  background: #facc15;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 1000;
+}
+
+.season-career-list > article > div:last-child,
+.achievement-list span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.season-career-list b,
+.achievement-list b {
+  color: #f8fafc;
+  font-size: 10px;
+}
+
+.season-career-list span,
+.season-career-list small,
+.achievement-list small {
+  color: #64748b;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.achievement-list article {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 7px;
+  align-items: center;
+  padding: 9px;
+  color: #facc15;
+  background: #0b1220;
+  border-radius: 10px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

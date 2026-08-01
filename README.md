@@ -5,13 +5,16 @@ Juego de futbol por divisiones desarrollado con React y Vite. Incluye temporada 
 ## Modo carrera
 
 - Plantillas de 22 jugadores con posicion, edad, media, potencial, valor, salario y contrato.
+- Eleccion manual del XI titular con reemplazos automaticos por lesion y limites por formacion.
 - Estado fisico, moral, forma, lesiones y estadisticas individuales por temporada.
-- Formaciones, mentalidad y presion con impacto directo en ataque, defensa y desgaste.
-- Mercado de fichajes, ventas, renovaciones y control de masa salarial.
+- Formaciones, mentalidad, presion y planes de entrenamiento con impacto directo en rendimiento y desgaste.
+- Mercado de fichajes, agentes libres, ventas, renovaciones y control de masa salarial.
+- Cantera con prospectos que evolucionan y pueden ascender al primer equipo.
 - Contabilidad de taquilla, derechos de television, primas, nomina y transferencias.
 - Instalaciones mejorables: entrenamiento, cantera, ojeadores y estadio.
 - Objetivos de directiva, confianza, reputacion del DT y ofertas de otros clubes.
-- Desarrollo, envejecimiento, fin de contratos y juveniles entre temporadas.
+- Desarrollo, envejecimiento, fin de contratos, retiros y juveniles entre temporadas.
+- Expediente del DT con resultados, efectividad, palmares, premios e historial de temporadas.
 - Copias de seguridad de cada perfil mediante exportacion e importacion JSON.
 
 ## Ejecutar localmente
