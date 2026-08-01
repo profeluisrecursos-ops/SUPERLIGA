@@ -1603,7 +1603,7 @@ h3 {
 
 .career-kpis {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -1712,6 +1712,14 @@ h3 {
   font-size: 10px;
   font-weight: 850;
   text-align: right;
+}
+
+.roster-stamp {
+  display: block;
+  margin-top: 4px;
+  color: #5eead4;
+  font-size: 8px;
+  font-weight: 850;
 }
 
 .squad-summary {
@@ -1855,6 +1863,16 @@ h3 {
   font-weight: 1000;
 }
 
+.player-rating.legend {
+  background: radial-gradient(circle at 50% 22%, #fef3c7, #d97706 58%, #78350f);
+  color: #451a03;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);
+}
+
+.player-rating.legend span {
+  font-size: 6.5px;
+}
+
 .player-main {
   min-width: 0;
   display: grid;
@@ -1929,6 +1947,122 @@ h3 {
   background: rgba(248, 113, 113, 0.08);
   color: #fca5a5;
   border-color: rgba(248, 113, 113, 0.18);
+}
+
+.player-actions button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.legend-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px;
+  background: radial-gradient(circle at 18% 15%, rgba(250, 204, 21, 0.2), transparent 42%), linear-gradient(145deg, #1c1917, #0b1220);
+  border: 1px solid rgba(250, 204, 21, 0.24);
+  border-radius: 15px;
+}
+
+.legend-hero > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  color: #facc15;
+}
+
+.legend-hero .eyebrow,
+.legend-hero h3 {
+  grid-column: 2;
+  margin: 0;
+}
+
+.legend-hero > strong {
+  display: grid;
+  color: #facc15;
+  font-size: 24px;
+  text-align: right;
+}
+
+.legend-hero > strong span {
+  color: #78716c;
+  font-size: 7px;
+  text-transform: uppercase;
+}
+
+.legend-explainer {
+  margin: 10px 2px 12px;
+  color: #94a3b8;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.legend-list {
+  display: grid;
+  gap: 9px;
+}
+
+.legend-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 11px;
+  background: #0b1220;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 13px;
+}
+
+.legend-card.unlocked,
+.legend-card.active {
+  border-color: rgba(250, 204, 21, 0.32);
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.08), #0b1220 42%);
+}
+
+.legend-medallion {
+  width: 50px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  color: #fef3c7;
+  background: radial-gradient(circle at 50% 25%, #d97706, #78350f 72%);
+  border: 1px solid rgba(253, 230, 138, 0.38);
+  border-radius: 50% 50% 42% 42%;
+}
+
+.legend-medallion b {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.legend-medallion span {
+  color: #fde68a;
+  font-size: 7px;
+  font-weight: 950;
+}
+
+.legend-card > button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  color: #111827;
+  background: #facc15;
+  border: 0;
+  border-radius: 9px;
+  font-size: 8px;
+  font-weight: 950;
+  cursor: pointer;
+}
+
+.legend-card > button:disabled {
+  color: #64748b;
+  background: #111827;
+  cursor: not-allowed;
 }
 
 .player-stats {

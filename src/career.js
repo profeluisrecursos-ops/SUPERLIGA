@@ -1,4 +1,8 @@
-export const CAREER_SCHEMA_VERSION = 2;
+import {
+  getLegendById, getRealRoster, hasRealRoster, ROSTER_SEASON, ROSTER_SNAPSHOT
+} from './playerData.js';
+
+export const CAREER_SCHEMA_VERSION = 3;
 
 export const FORMATION_PRESETS = {
   '4-3-3': { DEF: 4, MID: 3, FWD: 3 },
@@ -137,7 +141,35 @@ function makePlayer(team, division, role, line, index, salt = '') {
   };
 }
 
+function makeRosterPlayer(team, division, rosterPlayer, index, salt = '') {
+  const player = makePlayer(team, division, rosterPlayer.role, rosterPlayer.line, index, salt);
+  const identitySeed = hashString(`${team.code}-${rosterPlayer.name}`);
+  const depthBonus = [3, 1, 0, -1, -2, -3, -4, -5][rosterPlayer.depthIndex] ?? -5;
+  const lineBonus = rosterPlayer.line === 'FWD' ? 1 : rosterPlayer.line === 'GK' ? 0 : 0.5;
+  player.id = `${team.code}-real-${identitySeed.toString(36)}`;
+  player.name = rosterPlayer.name;
+  player.age = rosterPlayer.age ?? 18 + (identitySeed % 18);
+  player.overall = rosterPlayer.overall ?? clamp(
+    Math.round(teamRating(team) + depthBonus + lineBonus + (identitySeed % 3) - 1),
+    division === 'Premier' ? 68 : 60,
+    94
+  );
+  const potentialRoom = player.age <= 20 ? 7 : player.age <= 23 ? 4 : player.age <= 25 ? 2 : 0;
+  player.potential = clamp(player.overall + potentialRoom + (identitySeed % 2), player.overall, 96);
+  player.value = playerValue(player.overall, player.age, player.potential);
+  player.wage = playerWage(player.overall, division);
+  player.contractYears = 2 + (identitySeed % 4);
+  player.realPlayer = true;
+  player.rosterSeason = ROSTER_SEASON;
+  player.rosterSnapshot = ROSTER_SNAPSHOT;
+  return player;
+}
+
 export function generateSquad(team, division, salt = 'season-1') {
+  const realRoster = getRealRoster(team.code);
+  if (realRoster?.length) {
+    return realRoster.map((player, index) => makeRosterPlayer(team, division, player, index, salt));
+  }
   return SQUAD_ROLES.map(([role, line], index) => makePlayer(team, division, role, line, index, salt));
 }
 
@@ -217,13 +249,35 @@ function marketCandidate(team, division, season, index) {
   };
 }
 
+function realMarketCandidate(team, season, scoutingLevel) {
+  const rosterData = getRealRoster(team.code);
+  if (!rosterData?.length) return null;
+  const random = randomFromSeed(hashString(`${team.code}-${season}-${scoutingLevel}-real-market`));
+  const playerIndex = Math.floor(random() * rosterData.length);
+  const player = makeRosterPlayer(team, team.division, rosterData[playerIndex], playerIndex, `market-${season}`);
+  return {
+    ...player,
+    listed: true,
+    askingPrice: roundMoney(player.value * (0.97 + random() * 0.28))
+  };
+}
+
 export function generateTransferMarket(allTeams, currentTeamName, season, scoutingLevel = 1) {
   const candidates = allTeams
     .filter((team) => team.name !== currentTeamName)
-    .map((team, index) => marketCandidate(team, team.division, season, index + scoutingLevel * 17));
+    .map((team, index) => (
+      hasRealRoster(team.code)
+        ? realMarketCandidate(team, season, scoutingLevel)
+        : marketCandidate(team, team.division, season, index + scoutingLevel * 17)
+    ))
+    .filter(Boolean);
   const size = 18 + scoutingLevel * 6;
   return candidates
-    .sort((a, b) => b.overall - a.overall || a.askingPrice - b.askingPrice)
+    .sort((a, b) => {
+      const scoreA = a.overall + (hashString(`${a.id}-${season}`) % 18);
+      const scoreB = b.overall + (hashString(`${b.id}-${season}`) % 18);
+      return scoreB - scoreA || a.askingPrice - b.askingPrice;
+    })
     .slice(0, size);
 }
 
@@ -364,6 +418,16 @@ export function createCareerState({ team, division, season = 1, allTeams = [] })
       jobOffers: [],
       achievements: []
     },
+    legends: {
+      points: 50,
+      unlockedIds: [],
+      activeIds: []
+    },
+    rosterInfo: {
+      season: hasRealRoster(team.code) ? ROSTER_SEASON : 'Generada',
+      snapshot: hasRealRoster(team.code) ? ROSTER_SNAPSHOT : null,
+      source: hasRealRoster(team.code) ? 'real' : 'generated'
+    },
     squad,
     finances: createFinances(team, division, reputation),
     objectives: objectiveFor(team, division, reputation, season),
@@ -380,6 +444,14 @@ export function createCareerState({ team, division, season = 1, allTeams = [] })
 
 export function ensureCareerState(career, context) {
   if (!career || !career.schemaVersion) return createCareerState(context);
+  const shouldRefreshUnplayedRoster = career.schemaVersion < 3
+    && (career.manager?.matches || 0) === 0
+    && !(career.seasonHistory || []).length
+    && context.team
+    && hasRealRoster(context.team.code);
+  const migratedSquad = shouldRefreshUnplayedRoster
+    ? generateSquad(context.team, career.club?.division || context.division, `season-${career.season || context.season || 1}`)
+    : (Array.isArray(career.squad) ? career.squad : []);
   return {
     ...career,
     schemaVersion: CAREER_SCHEMA_VERSION,
@@ -396,9 +468,20 @@ export function ensureCareerState(career, context) {
       matches: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0,
       jobOffers: [], achievements: [], ...career.manager
     },
-    squad: Array.isArray(career.squad) ? career.squad.map((player) => ({
+    legends: {
+      points: 50,
+      unlockedIds: [],
+      activeIds: [],
+      ...(career.legends || {})
+    },
+    rosterInfo: career.rosterInfo || {
+      season: shouldRefreshUnplayedRoster ? ROSTER_SEASON : 'Carrera existente',
+      snapshot: shouldRefreshUnplayedRoster ? ROSTER_SNAPSHOT : null,
+      source: shouldRefreshUnplayedRoster ? 'real' : 'career'
+    },
+    squad: migratedSquad.map((player) => ({
       trainingFocus: 'balanced', joinedSeason: career.season || context.season || 1, ...player
-    })) : [],
+    })),
     objectives: Array.isArray(career.objectives) ? career.objectives : [],
     transferMarket: Array.isArray(career.transferMarket) ? career.transferMarket : [],
     freeAgents: Array.isArray(career.freeAgents) ? career.freeAgents : generateFreeAgents(
@@ -550,6 +633,7 @@ export function processCareerMatch(career, result, season, round) {
   next.manager.losses = (next.manager.losses || 0) + (result.winner === 'o' ? 1 : 0);
   next.manager.goalsFor = (next.manager.goalsFor || 0) + result.scoreA;
   next.manager.goalsAgainst = (next.manager.goalsAgainst || 0) + result.scoreB;
+  next.legends.points = (next.legends.points || 0) + (result.winner === 'p' ? 3 : result.winner === 'draw' ? 1 : 0);
   next.news = next.news.slice(0, 16);
   return next;
 }
@@ -649,6 +733,7 @@ export function sellPlayer(career, playerId) {
   const next = structuredClone(career);
   const player = next.squad.find((candidate) => candidate.id === playerId);
   if (!player) return { career, error: 'No se encontró al jugador.' };
+  if (player.isLegend) return { career, error: 'Las leyendas históricas no son transferibles.' };
   if (next.squad.length <= 18) return { career, error: 'La directiva exige conservar al menos 18 jugadores.' };
   if (player.line === 'GK' && next.squad.filter((candidate) => candidate.line === 'GK').length <= 2) {
     return { career, error: 'Debes conservar al menos dos porteros.' };
@@ -667,6 +752,7 @@ export function renewPlayer(career, playerId) {
   const next = structuredClone(career);
   const player = next.squad.find((candidate) => candidate.id === playerId);
   if (!player) return { career, error: 'No se encontró al jugador.' };
+  if (player.isLegend) return { career, error: 'Las leyendas tienen un contrato histórico permanente.' };
   const signingBonus = roundMoney(player.wage * (7 + player.overall / 18));
   const wageIncrease = roundMoney(player.wage * 0.1);
   const summary = getSquadSummary(next.squad);
@@ -677,6 +763,78 @@ export function renewPlayer(career, playerId) {
   player.contractYears = 3;
   player.wage += wageIncrease;
   next.finances = addTransaction(next.finances, { id: `renew-${player.id}-${next.season}`, type: 'contract', label: `Renovación de ${player.name}`, amount: -signingBonus });
+  return { career: next, error: '' };
+}
+
+function makeLegendPlayer(career, legendData) {
+  const division = career.club.division;
+  return {
+    id: legendData.id,
+    name: legendData.name,
+    number: 90 + legendData.tier,
+    role: legendData.role,
+    line: legendData.line,
+    age: 27,
+    overall: legendData.overall,
+    potential: legendData.overall,
+    value: 0,
+    wage: roundWage(playerWage(legendData.overall, division) * 0.55),
+    contractYears: 99,
+    morale: 92,
+    fitness: 100,
+    form: 0,
+    appearances: 0,
+    goals: 0,
+    assists: 0,
+    cleanSheets: 0,
+    injuryWeeks: 0,
+    trainingFocus: legendData.line === 'GK' || legendData.line === 'DEF' ? 'defense' : legendData.line === 'FWD' ? 'attack' : 'balanced',
+    joinedSeason: career.season,
+    clubName: career.club.teamName,
+    clubCode: career.club.teamCode,
+    listed: false,
+    isLegend: true,
+    legendTier: legendData.tier
+  };
+}
+
+export function unlockLegend(career, legendId) {
+  if (!career) return { career, error: 'No hay una carrera activa.' };
+  const legendData = getLegendById(legendId);
+  if (!legendData || legendData.teamCode !== career.club.teamCode) {
+    return { career, error: 'Esta leyenda no pertenece a tu club actual.' };
+  }
+  const next = structuredClone(career);
+  next.legends = { points: 0, unlockedIds: [], activeIds: [], ...(next.legends || {}) };
+  if (next.squad.some((player) => player.id === legendId)) return { career, error: 'La leyenda ya forma parte de la plantilla.' };
+  if (next.squad.some((player) => player.name === legendData.name)) {
+    return { career, error: `${legendData.name} ya juega en la plantilla actual; su versión histórica se habilitará cuando deje el club.` };
+  }
+  if (next.squad.length >= 30) return { career, error: 'La plantilla ya tiene el máximo de 30 jugadores.' };
+  if ((next.legends.activeIds || []).length >= 2) return { career, error: 'Solo puedes tener dos leyendas activas al mismo tiempo.' };
+  const alreadyUnlocked = next.legends.unlockedIds.includes(legendId);
+  if (!alreadyUnlocked && next.manager.reputation < legendData.reputation) {
+    return { career, error: `Necesitas reputación ${legendData.reputation} para desbloquear esta leyenda.` };
+  }
+  if (!alreadyUnlocked && next.legends.points < legendData.cost) {
+    return { career, error: `Necesitas ${legendData.cost} puntos de legado.` };
+  }
+  const player = makeLegendPlayer(next, legendData);
+  const summary = getSquadSummary(next.squad, next.tactics);
+  if (summary.wageTotal + player.wage > next.finances.wageBudget) {
+    return { career, error: 'El contrato de la leyenda superaría el límite salarial.' };
+  }
+  if (!alreadyUnlocked) {
+    next.legends.points -= legendData.cost;
+    next.legends.unlockedIds.push(legendId);
+  }
+  next.legends.activeIds = [...next.legends.activeIds, legendId];
+  next.squad.push(player);
+  next.news.unshift({
+    id: `legend-unlocked-${legendId}-${next.season}`,
+    season: next.season,
+    text: `${legendData.name} vuelve en su versión histórica y se incorpora al primer equipo.`
+  });
   return { career: next, error: '' };
 }
 
@@ -737,6 +895,7 @@ export function completeCareerSeason(career, context) {
       next.finances.balance += objective.reward;
     }
   });
+  next.legends.points = (next.legends.points || 0) + completed * 12 + (champion ? 45 : 0) + (promoted ? 28 : 0);
   const performance = completed * 6 + (champion ? 12 : 0) + (promoted ? 10 : 0) - (relegated ? 18 : 0) + (finalPosition <= 8 ? 4 : -3);
   next.manager.boardConfidence = clamp(next.manager.boardConfidence + performance - 8, 0, 100);
   next.manager.reputation = clamp(next.manager.reputation + Math.round(performance / 3), 1, 100);
@@ -792,15 +951,32 @@ export function recordCareerCompetition(career, { id, title, season, champion, r
     next.manager.reputation = clamp(next.manager.reputation + 5, 1, 100);
     next.manager.boardConfidence = clamp(next.manager.boardConfidence + 7, 0, 100);
     next.club.reputation = clamp(next.club.reputation + 3, 10, 100);
+    next.legends.points = (next.legends.points || 0) + 35;
     next.news.unshift({ id: `title-${season}-${id}`, season, text: `${next.club.teamName} conquista ${title}. Tu reputación como DT sigue creciendo.` });
   } else if (runnerUp) {
     next.manager.reputation = clamp(next.manager.reputation + 2, 1, 100);
     next.manager.boardConfidence = clamp(next.manager.boardConfidence + 3, 0, 100);
+    next.legends.points = (next.legends.points || 0) + 12;
   }
   return next;
 }
 
 function developPlayer(player, trainingLevel, random, trainingIntensity = 'balanced') {
+  if (player.isLegend) {
+    return {
+      ...player,
+      age: 27,
+      contractYears: 99,
+      fitness: 100,
+      morale: 92,
+      form: 0,
+      appearances: 0,
+      goals: 0,
+      assists: 0,
+      cleanSheets: 0,
+      injuryWeeks: 0
+    };
+  }
   const next = { ...player, age: player.age + 1, contractYears: player.contractYears - 1 };
   const room = next.potential - next.overall;
   const intensity = TRAINING_INTENSITIES[trainingIntensity] || TRAINING_INTENSITIES.balanced;
@@ -848,6 +1024,12 @@ export function startNextCareerSeason(career, { season, allTeams = [], team }) {
       facilities: { training: 1, youth: 1, scouting: 1, stadium: 1 }
     };
     next.squad = generateSquad(destination, division, `season-${season}`);
+    next.legends.activeIds = [];
+    next.rosterInfo = {
+      season: hasRealRoster(destination.code) ? ROSTER_SEASON : 'Generada',
+      snapshot: hasRealRoster(destination.code) ? ROSTER_SNAPSHOT : null,
+      source: hasRealRoster(destination.code) ? 'real' : 'generated'
+    };
     next.finances = createFinances(destination, division, reputation);
     next.academy = generateAcademy(destination, division, season, 1);
     next.tactics.startingIds = [];
