@@ -10,8 +10,9 @@ import CareerCenter from './CareerCenter.jsx';
 import {
   acceptJobOffer, buyPlayer, completeCareerSeason,
   createCareerState, ensureCareerState, formatMoney,
-  getCareerMatchBoost, getSquadSummary, processCareerMatch, recordCareerCompetition, renewPlayer,
-  sellPlayer, startNextCareerSeason, updateCareerTactics, upgradeFacility
+  getCareerMatchBoost, getSquadSummary, processCareerMatch, promoteAcademyPlayer,
+  recordCareerCompetition, releaseAcademyPlayer, renewPlayer, sellPlayer, setPlayerTrainingFocus,
+  signFreeAgent, startNextCareerSeason, toggleCareerStarter, updateCareerTactics, upgradeFacility
 } from './career.js';
 
 const GROUPS_DATA = {
@@ -879,7 +880,7 @@ export default function App() {
   const exportProfile = (profile) => {
     const payload = JSON.stringify({
       app: 'SUPERLIGA',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       profile
     }, null, 2);
@@ -1342,8 +1343,13 @@ export default function App() {
   };
 
   const handleBuyPlayer = (playerId) => applyCareerAction(() => buyPlayer(career, playerId));
+  const handleSignFreeAgent = (playerId) => applyCareerAction(() => signFreeAgent(career, playerId));
   const handleSellPlayer = (playerId) => applyCareerAction(() => sellPlayer(career, playerId));
   const handleRenewPlayer = (playerId) => applyCareerAction(() => renewPlayer(career, playerId));
+  const handleToggleStarter = (playerId) => applyCareerAction(() => toggleCareerStarter(career, playerId));
+  const handlePlayerTraining = (playerId, focus) => applyCareerAction(() => setPlayerTrainingFocus(career, playerId, focus));
+  const handlePromoteYouth = (playerId) => applyCareerAction(() => promoteAcademyPlayer(career, playerId));
+  const handleReleaseYouth = (playerId) => applyCareerAction(() => releaseAcademyPlayer(career, playerId));
   const handleFacilityUpgrade = (key) => applyCareerAction(() => upgradeFacility(career, key));
   const handleAcceptOffer = (offerId) => applyCareerAction(() => acceptJobOffer(career, offerId));
   const handleTactics = (changes) => applyCareerAction(() => updateCareerTactics(career, changes));
@@ -1690,8 +1696,13 @@ export default function App() {
             clearMessage={() => setCareerMessage('')}
             summary={squadSummary}
             onBuy={handleBuyPlayer}
+            onSignFreeAgent={handleSignFreeAgent}
             onSell={handleSellPlayer}
             onRenew={handleRenewPlayer}
+            onToggleStarter={handleToggleStarter}
+            onPlayerTraining={handlePlayerTraining}
+            onPromoteYouth={handlePromoteYouth}
+            onReleaseYouth={handleReleaseYouth}
             onTactics={handleTactics}
             onUpgrade={handleFacilityUpgrade}
             onAcceptOffer={handleAcceptOffer}

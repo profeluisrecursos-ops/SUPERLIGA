@@ -5,12 +5,18 @@ import {
   buyPlayer,
   completeCareerSeason,
   createCareerState,
+  ensureCareerState,
   facilityUpgradeCost,
   getCareerMatchBoost,
   getSquadSummary,
   processCareerMatch,
+  promoteAcademyPlayer,
+  releaseAcademyPlayer,
   sellPlayer,
+  setPlayerTrainingFocus,
+  signFreeAgent,
   startNextCareerSeason,
+  toggleCareerStarter,
   updateCareerTactics,
   upgradeFacility
 } from '../src/career.js';
@@ -106,4 +112,88 @@ test('cerrar y comenzar temporada conserva la carrera y desarrolla jugadores', (
   assert.ok(returning);
   assert.equal(returning.age, oldAges.get(returning.id) + 1);
   assert.deepEqual(Object.keys(getCareerMatchBoost(next, teams[0])).sort(), ['atk', 'def']);
+});
+
+test('permite fijar un XI manual y reemplaza automáticamente una baja', () => {
+  let career = makeCareer();
+  const automaticIds = getSquadSummary(career.squad, career.tactics).startingIds;
+  automaticIds.forEach((playerId) => {
+    const result = toggleCareerStarter(career, playerId);
+    assert.equal(result.error, '');
+    career = result.career;
+  });
+  assert.equal(career.tactics.startingIds.length, 11);
+  const reserve = career.squad.find((player) => !career.tactics.startingIds.includes(player.id));
+  const overflow = toggleCareerStarter(career, reserve.id);
+  assert.match(overflow.error, /11 jugadores/);
+  const injuredId = career.tactics.startingIds[0];
+  career.squad.find((player) => player.id === injuredId).injuryWeeks = 2;
+  const summary = getSquadSummary(career.squad, career.tactics);
+  assert.equal(summary.startingIds.length, 11);
+  assert.ok(!summary.startingIds.includes(injuredId));
+  assert.equal(summary.unavailableStarters, 1);
+});
+
+test('la cantera permite ascender y liberar prospectos', () => {
+  const career = makeCareer();
+  career.finances.balance = 100_000_000;
+  career.finances.wageBudget = 20_000_000;
+  const prospect = career.academy[0];
+  const promoted = promoteAcademyPlayer(career, prospect.id);
+  assert.equal(promoted.error, '');
+  assert.ok(promoted.career.squad.some((player) => player.id === prospect.id));
+  assert.ok(!promoted.career.academy.some((player) => player.id === prospect.id));
+  const other = promoted.career.academy[0];
+  const released = releaseAcademyPlayer(promoted.career, other.id);
+  assert.equal(released.error, '');
+  assert.ok(!released.career.academy.some((player) => player.id === other.id));
+});
+
+test('los agentes libres exigen prima y espacio salarial', () => {
+  const career = makeCareer();
+  career.finances.balance = 100_000_000;
+  career.finances.wageBudget = 20_000_000;
+  const freeAgent = career.freeAgents[0];
+  const signed = signFreeAgent(career, freeAgent.id);
+  assert.equal(signed.error, '');
+  assert.equal(signed.career.squad.length, 23);
+  assert.ok(!signed.career.freeAgents.some((player) => player.id === freeAgent.id));
+  assert.ok(signed.career.finances.balance < career.finances.balance);
+});
+
+test('entrenamiento intenso aumenta el desgaste y admite planes individuales', () => {
+  const balanced = makeCareer();
+  const intenseResult = updateCareerTactics(makeCareer(), { trainingIntensity: 'intense', trainingFocus: 'attack' });
+  assert.equal(intenseResult.error, '');
+  const playerId = intenseResult.career.squad[0].id;
+  const focused = setPlayerTrainingFocus(intenseResult.career, playerId, 'fitness');
+  assert.equal(focused.error, '');
+  assert.equal(focused.career.squad[0].trainingFocus, 'fitness');
+  const balancedAfter = processCareerMatch(balanced, { winner: 'p', scoreA: 1, scoreB: 0 }, 1, 1);
+  const intenseAfter = processCareerMatch(focused.career, { winner: 'p', scoreA: 1, scoreB: 0 }, 1, 1);
+  const balancedFitness = getSquadSummary(balancedAfter.squad, balancedAfter.tactics).startingIds
+    .map((id) => balancedAfter.squad.find((player) => player.id === id).fitness)
+    .reduce((sum, value) => sum + value, 0);
+  const intenseFitness = getSquadSummary(intenseAfter.squad, intenseAfter.tactics).startingIds
+    .map((id) => intenseAfter.squad.find((player) => player.id === id).fitness)
+    .reduce((sum, value) => sum + value, 0);
+  assert.ok(intenseFitness < balancedFitness);
+});
+
+test('migra partidas anteriores y guarda el historial de temporadas', () => {
+  const oldCareer = makeCareer();
+  delete oldCareer.academy;
+  delete oldCareer.freeAgents;
+  delete oldCareer.seasonHistory;
+  delete oldCareer.tactics.trainingIntensity;
+  const migrated = ensureCareerState(oldCareer, { team: teams[0], division: 'America', season: 1, allTeams: teams });
+  assert.ok(migrated.academy.length > 0);
+  assert.ok(migrated.freeAgents.length > 0);
+  assert.equal(migrated.tactics.trainingIntensity, 'balanced');
+  const completed = completeCareerSeason(migrated, {
+    season: 1, finalPosition: 2, champion: false, promoted: true, relegated: false, allTeams: teams
+  });
+  assert.equal(completed.seasonHistory.length, 1);
+  assert.equal(completed.seasonHistory[0].finalPosition, 2);
+  assert.ok(completed.seasonHistory[0].playerOfSeason);
 });
