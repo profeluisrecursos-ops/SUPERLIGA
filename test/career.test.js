@@ -7,6 +7,7 @@ import {
   createCareerState,
   ensureCareerState,
   facilityUpgradeCost,
+  generateSquad,
   getCareerMatchBoost,
   getSquadSummary,
   processCareerMatch,
@@ -17,9 +18,11 @@ import {
   signFreeAgent,
   startNextCareerSeason,
   toggleCareerStarter,
+  unlockLegend,
   updateCareerTactics,
   upgradeFacility
 } from '../src/career.js';
+import { getClubLegends, getRealRoster, REAL_ROSTER_TEAM_COUNT } from '../src/playerData.js';
 
 const teams = [
   { name: 'Club Norte', code: 'NOR', atk: 82, def: 80, division: 'America' },
@@ -196,4 +199,30 @@ test('migra partidas anteriores y guarda el historial de temporadas', () => {
   assert.equal(completed.seasonHistory.length, 1);
   assert.equal(completed.seasonHistory[0].finalPosition, 2);
   assert.ok(completed.seasonHistory[0].playerOfSeason);
+});
+
+test('incluye 40 plantillas reales de 22 jugadores para la temporada 2026-27', () => {
+  assert.equal(REAL_ROSTER_TEAM_COUNT, 40);
+  assert.equal(getRealRoster('RMA').length, 22);
+  const realMadrid = { name: 'Real Madrid', code: 'RMA', atk: 94, def: 91, division: 'Premier' };
+  const squad = generateSquad(realMadrid, 'Premier', 'season-1');
+  assert.equal(squad.length, 22);
+  assert.ok(squad.every((player) => player.realPlayer && player.rosterSeason === '2026-27'));
+  assert.ok(squad.some((player) => player.name === 'Kylian Mbappé'));
+  const generated = generateSquad(teams[3], 'Ascenso', 'season-1');
+  assert.ok(generated.every((player) => !player.realPlayer));
+});
+
+test('permite desbloquear una leyenda con reputación y puntos de legado', () => {
+  const realMadrid = { name: 'Real Madrid', code: 'RMA', atk: 94, def: 91, division: 'Premier' };
+  const barcelona = { name: 'Barcelona', code: 'BAR', atk: 91, def: 88, division: 'Premier' };
+  const career = createCareerState({ team: realMadrid, division: 'Premier', season: 1, allTeams: [realMadrid, barcelona] });
+  career.finances.wageBudget = 20_000_000;
+  const firstLegend = getClubLegends('RMA')[0];
+  const result = unlockLegend(career, firstLegend.id);
+  assert.equal(result.error, '');
+  assert.ok(result.career.squad.some((player) => player.id === firstLegend.id && player.isLegend));
+  assert.ok(result.career.legends.unlockedIds.includes(firstLegend.id));
+  assert.equal(result.career.legends.points, 50 - firstLegend.cost);
+  assert.match(sellPlayer(result.career, firstLegend.id).error, /no son transferibles/);
 });

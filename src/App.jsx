@@ -12,7 +12,7 @@ import {
   createCareerState, ensureCareerState, formatMoney,
   getCareerMatchBoost, getSquadSummary, processCareerMatch, promoteAcademyPlayer,
   recordCareerCompetition, releaseAcademyPlayer, renewPlayer, sellPlayer, setPlayerTrainingFocus,
-  signFreeAgent, startNextCareerSeason, toggleCareerStarter, updateCareerTactics, upgradeFacility
+  signFreeAgent, startNextCareerSeason, toggleCareerStarter, unlockLegend, updateCareerTactics, upgradeFacility
 } from './career.js';
 
 const GROUPS_DATA = {
@@ -1352,6 +1352,7 @@ export default function App() {
   const handleReleaseYouth = (playerId) => applyCareerAction(() => releaseAcademyPlayer(career, playerId));
   const handleFacilityUpgrade = (key) => applyCareerAction(() => upgradeFacility(career, key));
   const handleAcceptOffer = (offerId) => applyCareerAction(() => acceptJobOffer(career, offerId));
+  const handleUnlockLegend = (legendId) => applyCareerAction(() => unlockLegend(career, legendId));
   const handleTactics = (changes) => applyCareerAction(() => updateCareerTactics(career, changes));
 
   const openCareerCenter = (tab = 'squad') => {
@@ -1706,6 +1707,7 @@ export default function App() {
             onTactics={handleTactics}
             onUpgrade={handleFacilityUpgrade}
             onAcceptOffer={handleAcceptOffer}
+            onUnlockLegend={handleUnlockLegend}
             onBack={() => setView(career.completedSeason === seasonNumber ? 'OVER' : 'HUB')}
           />
         )}

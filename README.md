@@ -4,7 +4,10 @@ Juego de futbol por divisiones desarrollado con React y Vite. Incluye temporada 
 
 ## Modo carrera
 
-- Plantillas de 22 jugadores con posicion, edad, media, potencial, valor, salario y contrato.
+- Plantillas 2026-27 de 22 jugadores reales para los 40 clubes de Premier y America (corte del 1 de agosto de 2026).
+- Los 20 clubes personalizados del Ascenso conservan plantillas generadas.
+- Archivo de 200 leyendas desbloqueables con reputacion y puntos de legado, limitado a dos iconos activos.
+- Posicion, edad, media jugable, potencial, valor, salario y contrato para cada futbolista.
 - Eleccion manual del XI titular con reemplazos automaticos por lesion y limites por formacion.
 - Estado fisico, moral, forma, lesiones y estadisticas individuales por temporada.
 - Formaciones, mentalidad, presion y planes de entrenamiento con impacto directo en rendimiento y desgaste.
@@ -16,6 +19,8 @@ Juego de futbol por divisiones desarrollado con React y Vite. Incluye temporada 
 - Desarrollo, envejecimiento, fin de contratos, retiros y juveniles entre temporadas.
 - Expediente del DT con resultados, efectividad, palmares, premios e historial de temporadas.
 - Copias de seguridad de cada perfil mediante exportacion e importacion JSON.
+
+Las medias y los valores son estimaciones propias de balance para SUPERLIGA; no representan calificaciones oficiales. Las plantillas estan aisladas en `src/playerData.js` para facilitar futuras actualizaciones del mercado.
 
 ## Ejecutar localmente
 

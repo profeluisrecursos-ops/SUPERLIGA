@@ -1,14 +1,15 @@
 import React from 'react';
 import {
   ArrowLeftRight, BadgeDollarSign, BriefcaseBusiness, Building2,
-  CheckCircle2, ChevronRight, Dumbbell, GraduationCap, History, Home, Landmark, Search,
-  Target, TrendingUp, UserPlus, Users, Wallet
+  CheckCircle2, ChevronRight, Crown, Dumbbell, GraduationCap, History, Home, Landmark, LockKeyhole, Search,
+  Sparkles, Target, TrendingUp, UserPlus, Users, Wallet
 } from 'lucide-react';
 
 import {
   FACILITY_INFO, FORMATION_PRESETS, TRAINING_FOCUSES, TRAINING_INTENSITIES,
   facilityUpgradeCost, formatMoney
 } from './career.js';
+import { getClubLegends, ROSTER_SEASON, ROSTER_SNAPSHOT } from './playerData.js';
 
 const LINE_ORDER = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
 
@@ -31,6 +32,7 @@ export default function CareerCenter({
   onReleaseYouth,
   onUpgrade,
   onAcceptOffer,
+  onUnlockLegend,
   onBack
 }) {
   const selectTab = (nextTab) => {
@@ -51,6 +53,7 @@ export default function CareerCenter({
         <div><small>Saldo</small><b>{formatMoney(career.finances.balance)}</b></div>
         <div><small>Confianza</small><b>{career.manager.boardConfidence}%</b></div>
         <div><small>Media XI</small><b>{summary.overall}</b></div>
+        <div><small>Legado</small><b>{career.legends?.points || 0} pts</b></div>
       </div>
 
       <div className="career-tabs">
@@ -60,6 +63,7 @@ export default function CareerCenter({
         <button className={tab === 'finance' ? 'active' : ''} onClick={() => selectTab('finance')}><Wallet size={15} /> Finanzas</button>
         <button className={tab === 'facilities' ? 'active' : ''} onClick={() => selectTab('facilities')}><Building2 size={15} /> Club</button>
         <button className={tab === 'board' ? 'active' : ''} onClick={() => selectTab('board')}><Target size={15} /> Directiva</button>
+        <button className={tab === 'legends' ? 'active' : ''} onClick={() => selectTab('legends')}><Crown size={15} /> Leyendas</button>
         <button className={tab === 'legacy' ? 'active' : ''} onClick={() => selectTab('legacy')}><History size={15} /> Trayectoria</button>
       </div>
 
@@ -71,6 +75,7 @@ export default function CareerCenter({
       {tab === 'finance' && <FinancePanel career={career} summary={summary} />}
       {tab === 'facilities' && <FacilitiesPanel career={career} onUpgrade={onUpgrade} />}
       {tab === 'board' && <BoardPanel career={career} onAcceptOffer={onAcceptOffer} />}
+      {tab === 'legends' && <LegendsPanel career={career} onUnlock={onUnlockLegend} />}
       {tab === 'legacy' && <LegacyPanel career={career} />}
 
       <button className="secondary-button sticky-action" onClick={onBack}>
@@ -87,7 +92,11 @@ function SquadPanel({ career, summary, onSell, onRenew, onTactics, onToggleStart
   return (
     <section className="career-panel">
       <div className="panel-title">
-        <div><p className="eyebrow">Primer equipo</p><h3>{players.length} futbolistas</h3></div>
+        <div>
+          <p className="eyebrow">Primer equipo</p>
+          <h3>{players.length} futbolistas</h3>
+          <small className="roster-stamp">{career.rosterInfo?.source === 'real' ? `Plantilla real ${career.rosterInfo.season || ROSTER_SEASON} · ${career.rosterInfo.snapshot || ROSTER_SNAPSHOT}` : 'Plantilla generada / evolucionada en Carrera'}</small>
+        </div>
         <span>Edad media {summary.averageAge}</span>
       </div>
       <div className="squad-summary">
@@ -132,17 +141,17 @@ function SquadPanel({ career, summary, onSell, onRenew, onTactics, onToggleStart
           const manualStarter = (career.tactics.startingIds || []).includes(player.id);
           return (
             <article className={`player-card ${starter ? 'starter' : ''}`} key={player.id}>
-              <div className="player-rating"><b>{player.overall}</b><span>{player.role}</span></div>
+              <div className={`player-rating ${player.isLegend ? 'legend' : ''}`}><b>{player.overall}</b><span>{player.isLegend ? 'ICONO' : player.role}</span></div>
               <div className="player-main">
-                <strong>{player.name}</strong>
-                <span>{player.age} años · POT {player.potential} · {formatMoney(player.value)}</span>
+                <strong>{player.name}{player.isLegend ? ' ✦' : ''}</strong>
+                <span>{player.isLegend ? 'Versión histórica · edad pico' : `${player.age} años · POT ${player.potential} · ${formatMoney(player.value)}`}</span>
                 <small>{starter ? 'XI titular' : 'Suplente'} · Forma {player.form > 0 ? `+${player.form}` : player.form} · Físico {player.fitness}%{player.injuryWeeks ? ` · Lesión ${player.injuryWeeks}J` : ''}</small>
               </div>
               <div className="player-contract"><b>{formatMoney(player.wage)}</b><span>{player.contractYears} año{player.contractYears === 1 ? '' : 's'}</span></div>
               <div className="player-actions">
                 <button className={manualStarter ? 'lineup-active' : ''} disabled={player.injuryWeeks > 0} onClick={() => onToggleStarter(player.id)}>{manualStarter ? 'Sacar del XI' : 'Fijar en XI'}</button>
-                <button onClick={() => onRenew(player.id)}>Renovar</button>
-                <button className="danger" onClick={() => onSell(player.id)}>Vender</button>
+                <button disabled={player.isLegend} onClick={() => onRenew(player.id)}>{player.isLegend ? 'Contrato histórico' : 'Renovar'}</button>
+                <button className="danger" disabled={player.isLegend} onClick={() => onSell(player.id)}>{player.isLegend ? 'No transferible' : 'Vender'}</button>
               </div>
               <label className="player-training">Plan individual
                 <select value={player.trainingFocus || 'balanced'} onChange={(event) => onPlayerTraining(player.id, event.target.value)}>
@@ -150,6 +159,48 @@ function SquadPanel({ career, summary, onSell, onRenew, onTactics, onToggleStart
                 </select>
               </label>
               <div className="player-stats"><span>PJ <b>{player.appearances}</b></span><span>G <b>{player.goals}</b></span><span>A <b>{player.assists}</b></span></div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function LegendsPanel({ career, onUnlock }) {
+  const legends = getClubLegends(career.club.teamCode);
+  const unlocked = new Set(career.legends?.unlockedIds || []);
+  const active = new Set(career.legends?.activeIds || []);
+  const currentNames = new Set(career.squad.map((player) => player.name));
+  return (
+    <section className="career-panel legends-panel">
+      <div className="legend-hero">
+        <div><Sparkles size={25} /><p className="eyebrow">Salón de la fama</p><h3>Leyendas de {career.club.teamName}</h3></div>
+        <strong>{career.legends?.points || 0}<span>puntos de legado</span></strong>
+      </div>
+      <p className="legend-explainer">Gana partidos, cumple objetivos y conquista títulos para recuperar versiones históricas en su edad de máximo rendimiento. Puedes alinear hasta dos a la vez.</p>
+      {legends.length === 0 && <article className="academy-note">Los clubes personalizados del Ascenso conservan jugadores generados y no tienen un archivo histórico predefinido.</article>}
+      <div className="legend-list">
+        {legends.map((player) => {
+          const isUnlocked = unlocked.has(player.id);
+          const isActive = active.has(player.id) || career.squad.some((item) => item.id === player.id);
+          const currentVersion = !isActive && currentNames.has(player.name);
+          const reputationReady = career.manager.reputation >= player.reputation;
+          const pointsReady = (career.legends?.points || 0) >= player.cost;
+          return (
+            <article className={`legend-card ${isUnlocked ? 'unlocked' : ''} ${isActive ? 'active' : ''}`} key={player.id}>
+              <div className="legend-medallion"><Crown size={18} /><b>{player.overall}</b><span>{player.role}</span></div>
+              <div className="player-main">
+                <strong>{player.name}</strong>
+                <span>Nivel histórico {player.tier} · Pico {player.overall}</span>
+                <small>Reputación {player.reputation} · {player.cost} puntos</small>
+              </div>
+              <button
+                disabled={isActive || currentVersion || (!isUnlocked && (!reputationReady || !pointsReady))}
+                onClick={() => onUnlock(player.id)}
+              >
+                {isActive ? <><CheckCircle2 size={14} /> En plantilla</> : currentVersion ? 'Versión actual activa' : isUnlocked ? <><UserPlus size={14} /> Activar</> : reputationReady && pointsReady ? <><Sparkles size={14} /> Desbloquear</> : <><LockKeyhole size={14} /> Bloqueada</>}
+              </button>
             </article>
           );
         })}
